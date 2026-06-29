@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CSV Splitter</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #f5f5f3;
+    color: #1a1a19;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem;
+  }
+
+  .card {
+    background: #fff;
+    border-radius: 16px;
+    border: 0.5px solid #ddd;
+    padding: 2.5rem;
+    max-width: 520px;
+    width: 100%;
+  }
+
+  h1 {
+    font-size: 22px;
+    font-weight: 500;
+    margin-bottom: 0.4rem;
+  }
+
+  .subtitle {
+    font-size: 14px;
+    color: #888;
+    margin-bottom: 2rem;
+  }
+
+  .drop-zone {
+    border: 1.5px dashed #ccc;
+    border-radius: 12px;
+    padding: 2.5rem 1.5rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    position: relative;
+  }
+
+  .drop-zone:hover, .drop-zone.drag-over {
+    border-color: #378ADD;
+    background: #f0f7ff;
+  }
+
+  .drop-zone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+
+  .drop-icon {
+    font-size: 2rem;
+    margin-bottom: 0.75rem;
+    display: block;
+  }
+
+  .drop-label {
+    font-size: 15px;
+    font-weight: 500;
+    color: #333;
+    margin-bottom: 0.3rem;
+  }
+
+  .drop-hint {
+    font-size: 13px;
+    color: #999;
+  }
+
+  .file-info {
+    display: none;
+    margin-top: 1.25rem;
+    background: #f0f7ff;
+    border: 0.5px solid #b5d4f4;
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    font-size: 13px;
+    color: #185FA5;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .file-info.visible { display: flex; }
+
+  .options {
+    margin-top: 1.25rem;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .options label {
+    font-size: 14px;
+    color: #555;
+  }
+
+  .options input[type="number"] {
+    width: 72px;
+    padding: 6px 10px;
+    border: 0.5px solid #ccc;
+    border-radius: 6px;
+    font-size: 14px;
+    outline: none;
+  }
+
+  .options input[type="number"]:focus {
+    border-color: #378ADD;
+    box-shadow: 0 0 0 2px #e6f1fb;
+  }
+
+  .btn {
+    margin-top: 1.5rem;
+    width: 100%;
+    padding: 0.75rem;
+    background: #1a1a19;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s, transform 0.1s;
+  }
+
+  .btn:hover { background: #333; }
+  .btn:active { transform: scale(0.98); }
+  .btn:disabled { background: #ccc; cursor: not-allowed; transform: none; }
+
+  .status {
+    margin-top: 1rem;
+    font-size: 13px;
+    color: #555;
+    min-height: 20px;
+    text-align: center;
+  }
+
+  .status.success { color: #0F6E56; font-weight: 500; }
+  .status.error { color: #993C1D; }
+
+  .progress-bar {
+    margin-top: 0.75rem;
+    height: 4px;
+    background: #eee;
+    border-radius: 2px;
+    overflow: hidden;
+    display: none;
+  }
+
+  .progress-bar.visible { display: block; }
+
+  .progress-fill {
+    height: 100%;
+    background: #378ADD;
+    border-radius: 2px;
+    transition: width 0.2s;
+    width: 0%;
+  }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h1>CSV Splitter</h1>
+  <p class="subtitle">Upload a CSV and download chunks as a ZIP file.</p>
+
+  <div class="drop-zone" id="dropZone">
+    <input type="file" id="fileInput" accept=".csv">
+    <span class="drop-icon">📄</span>
+    <p class="drop-label">Drop your CSV here</p>
+    <p class="drop-hint">or click to browse</p>
+  </div>
+
+  <div class="file-info" id="fileInfo">
+    <span>📎</span>
+    <span id="fileName">—</span>
+  </div>
+
+  <div class="options">
+    <label for="rowsInput">Rows per file:</label>
+    <input type="number" id="rowsInput" value="20" min="1" max="100000">
+  </div>
+
+  <button class="btn" id="splitBtn" disabled>Split &amp; Download ZIP</button>
+
+  <div class="progress-bar" id="progressBar">
+    <div class="progress-fill" id="progressFill"></div>
+  </div>
+
+  <p class="status" id="status"></p>
+</div>
+
+<script>
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const fileInfo = document.getElementById('fileInfo');
+  const fileName = document.getElementById('fileName');
+  const rowsInput = document.getElementById('rowsInput');
+  const splitBtn = document.getElementById('splitBtn');
+  const status = document.getElementById('status');
+  const progressBar = document.getElementById('progressBar');
+  const progressFill = document.getElementById('progressFill');
+
+  let selectedFile = null;
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files[0]) handleFile(fileInput.files[0]);
+  });
+
+  dropZone.addEventListener('dragover', e => {
+    e.preventDefault();
+    dropZone.classList.add('drag-over');
+  });
+
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file && file.name.endsWith('.csv')) handleFile(file);
+    else setStatus('Please drop a .csv file.', 'error');
+  });
+
+  function handleFile(file) {
+    selectedFile = file;
+    fileName.textContent = file.name + ' (' + (file.size / 1024).toFixed(1) + ' KB)';
+    fileInfo.classList.add('visible');
+    splitBtn.disabled = false;
+    setStatus('');
+  }
+
+  splitBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+
+    const rowsPerChunk = parseInt(rowsInput.value, 10);
+    if (!rowsPerChunk || rowsPerChunk < 1) {
+      setStatus('Enter a valid number of rows.', 'error');
+      return;
+    }
+
+    splitBtn.disabled = true;
+    progressBar.classList.add('visible');
+    setStatus('Reading file…');
+
+    try {
+      const text = await selectedFile.text();
+      const lines = text.split(/\r?\n/);
+
+      const header = lines[0];
+      const dataLines = lines.slice(1).filter(l => l.trim() !== '');
+      const total = dataLines.length;
+
+      if (total === 0) {
+        setStatus('The CSV has no data rows.', 'error');
+        splitBtn.disabled = false;
+        return;
+      }
+
+      const zip = new JSZip();
+      const baseName = selectedFile.name.replace(/\.csv$/i, '');
+      const numChunks = Math.ceil(total / rowsPerChunk);
+
+      for (let i = 0; i < numChunks; i++) {
+        const chunk = dataLines.slice(i * rowsPerChunk, (i + 1) * rowsPerChunk);
+        const content = [header, ...chunk].join('\n');
+        const pad = String(i + 1).padStart(String(numChunks).length, '0');
+        zip.file(`${baseName}_part${pad}.csv`, content);
+
+        const pct = Math.round(((i + 1) / numChunks) * 90);
+        progressFill.style.width = pct + '%';
+        setStatus(`Building chunk ${i + 1} of ${numChunks}…`);
+        await new Promise(r => setTimeout(r, 0));
+      }
+
+      setStatus('Generating ZIP…');
+      const blob = await zip.generateAsync({ type: 'blob' });
+      progressFill.style.width = '100%';
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = baseName + '_split.zip';
+      a.click();
+      URL.revokeObjectURL(url);
+
+      setStatus(`Done! ${numChunks} file${numChunks > 1 ? 's' : ''} · ${total} data rows total.`, 'success');
+    } catch (err) {
+      setStatus('Something went wrong: ' + err.message, 'error');
+    }
+
+    splitBtn.disabled = false;
+    setTimeout(() => progressBar.classList.remove('visible'), 1500);
+  });
+
+  function setStatus(msg, type) {
+    status.textContent = msg;
+    status.className = 'status' + (type ? ' ' + type : '');
+  }
+</script>
+</body>
+</html>
